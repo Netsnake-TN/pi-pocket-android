@@ -1,0 +1,40 @@
+[versions]
+agp = "9.4.1"
+kotlin = "2.4.21"
+composeBom = "2026.12.00"
+coreKtx = "1.19.1"
+webkit = "1.14.0"
+activity = "1.13.0"
+lifecycle = "2.11.0"
+coroutines = "1.11.0"
+graphicsShapes = "1.0.1"
+# View-side Material Components. Needed for the Android 12+ splash contract (Theme.SplashScreen
+# is provided by core-splashscreen; material brings the Theme.Material3 parents and the
+# windowSplashScreen* attrs used on API < 31).
+material = "1.14.0"
+splashscreen = "1.2.0"
+# Rootless Linux engine, published on JitPack (group com.github.Netsnake-TN).
+nlengine = "1.0.0"
+
+[libraries]
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+androidx-core = { module = "androidx.core:core", version.ref = "coreKtx" }
+androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-graphics-shapes = { module = "androidx.graphics:graphics-shapes", version.ref = "graphicsShapes" }
+# Version comes from the Compose BOM. Extended set supplies the specific glyphs the drawer uses.
+material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "splashscreen" }
+google-material = { module = "com.google.android.material:material", version.ref = "material" }
+nativeloader-engine = { module = "com.github.Netsnake-TN:nativeloader-engine", version.ref = "nlengine" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

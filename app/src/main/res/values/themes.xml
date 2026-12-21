@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Only the window background and the pre-Compose system bars live here; every surface the user sees is
+      drawn by Compose from PocketTheme, so day/night follows the system through MaterialTheme.
+    -->
+    <style name="Theme.PiPocket" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+
+    <!--
+      The accidental experiment is over: Android 12+ builds a full-screen opaque starting window before
+      our process exists. It cannot be transparent, dialog-shaped, or deferred to our first frame. All we
+      can do is make every surface the SAME colour so there is no flash: splash -> activity window ->
+      Compose scrim. #0D0D0D is the dark field the user already accepted behind the card (it is the
+      file-manager backdrop from the original screenshots). No floating, no translucent, no dim, no wallpaper.
+    -->
+    <style name="Theme.PiPocket.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/launch_backdrop</item>
+        <item name="android:windowSplashScreenBackground">@color/launch_backdrop</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_transparent</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_transparent</item>
+        <item name="windowSplashScreenAnimationDuration">0</item>
+        <item name="postSplashScreenTheme">@style/Theme.PiPocket.Launch</item>
+    </style>
+
+    <!-- Light twin of the starting theme: MainActivity picks it before installSplashScreen() when
+         the persisted webapp theme is light. The exact page colour still takes over the moment the
+         activity window paints (setBackgroundDrawable from D.bg); the splash only has to be on the
+         right side of light-vs-dark so a light theme does not open on a dark flash. -->
+    <style name="Theme.PiPocket.Starting.Light" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/launch_backdrop_light</item>
+        <item name="android:windowSplashScreenBackground">@color/launch_backdrop_light</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_transparent</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_transparent</item>
+        <item name="windowSplashScreenAnimationDuration">0</item>
+        <item name="postSplashScreenTheme">@style/Theme.PiPocket.Launch.Light</item>
+    </style>
+
+    <style name="Theme.PiPocket.Launch.Light" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/launch_backdrop_light</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <!-- Opaque, on purpose: on this device the launch window does not reach behind the nav bar
+             (the transparent bar showed the wallpaper through), so SystemUI must paint the strip
+             itself. Nothing of ours sits under the bar - the version line is inset above it. -->
+        <item name="android:navigationBarColor">@color/launch_backdrop_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+
+    <style name="Theme.PiPocket.Launch" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/launch_backdrop</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <!-- Opaque: see Theme.PiPocket.Launch.Light — the transparent bar showed the wallpaper. -->
+        <item name="android:navigationBarColor">@color/launch_backdrop</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+</resources>

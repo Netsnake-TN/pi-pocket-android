@@ -1,0 +1,28 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+app/build/
+*/build/
+local.properties
+
+# IDE / tooling caches
+.idea/
+*.iml
+.codegraph/
+.android/
+
+# Build outputs and binaries. Releases ship as GitHub release assets.
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Local artifacts: logs, screen recordings and captured stills.
+*.log
+*.tsv
+*.mp4
+frames/
+.cxx/
+
+# Local triage notes are not part of the published tree.
+REVIEW_REPORT.md

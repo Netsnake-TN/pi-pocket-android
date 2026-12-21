@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The card's shape lives in the window background so it is painted before Compose's first frame.
+  The inset reserves 24 dp on every side; MainActivity sets the dialog to MATCH_PARENT x WRAP_CONTENT,
+  so this is the visible card the launcher is dimmed behind.
+-->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="24dp">
+    <shape>
+        <solid android:color="?attr/colorSurfaceContainerHigh" />
+        <corners android:radius="28dp" />
+    </shape>
+</inset>

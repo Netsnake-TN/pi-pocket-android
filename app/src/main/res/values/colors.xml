@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="window_background">#FFFBFE</color>
+    <!-- Launch backdrop: opaque, and the same in day and night so the system splash, the activity
+         window and the Compose scrim are one uninterrupted field of colour from the first frame. -->
+    <color name="launch_backdrop">#FF1F1B1A</color>
+    <!-- Light variant for the splash/startup window: chosen in MainActivity when the persisted
+         webapp theme is light, so a cold start no longer flashes the dark brown field. -->
+    <color name="launch_backdrop_light">#FFF7F3F0</color>
+</resources>

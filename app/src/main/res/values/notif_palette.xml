@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tint sources for the shaped notification drawables. The drawable supplies the M3 corners;
+         the tint supplies the light/dark surface. Text and icons take exact page colours in code. -->
+    <color name="notif_card_dark">#2A2625</color>
+    <color name="notif_card_light">#FFFFFFFF</color>
+    <color name="notif_pill_dark">#171313</color>
+    <color name="notif_pill_light">#EFE8E3</color>
+    <color name="notif_toolbar_dark">#130F0F</color>
+    <color name="notif_toolbar_light">#E9E1DB</color>
+    <color name="notif_tonal_dark">#38322F</color>
+    <color name="notif_tonal_light">#EFE6E0</color>
+    <color name="notif_danger_dark">#3D2024</color>
+    <color name="notif_danger_light">#F8D7DA</color>
+</resources>

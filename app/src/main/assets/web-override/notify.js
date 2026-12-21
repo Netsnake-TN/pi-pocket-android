@@ -1,0 +1,402 @@
+// Phone notifications: this device subscribes to the server's pushes, and each person picks what they hear about.
+import { useEffect, useState } from "preact/hooks";
+import { callHost, hostCan } from "./host.js";
+import { api, attempt, closeSheet, notify, sessionUnread } from "./store.js";
+import { html, Loader, Sheet, Switch } from "./ui.js";
+
+const supported =
+    "serviceWorker" in navigator && "PushManager" in globalThis && "Notification" in globalThis;
+
+/**
+ * Whether this page runs inside the Android app's bridge, which delivers every notification itself
+ * over its own loopback stream (NotifStream): no service worker, no web push, and no subscription
+ * for the server to post to. The app's embedder connection already receives everything a
+ * subscription would. Minting one there was the bug: the only endpoint a shim can produce is one no
+ * push service runs, and posting it got "pocket-android.invalid is not a browser push service" back
+ * from the server. That rejection was the banner on this sheet. hostCan("notify") is false in
+ * every real browser, so nothing below changes for them.
+ */
+const native = hostCan("notify");
+
+let registering = null;
+let syncedUser = null;
+let syncingUser = null;
+
+/** The service worker that shows notifications. Push needs a secure page: https, or localhost. */
+export function registerWorker() {
+    if (!supported || !isSecureContext) {
+        return Promise.resolve(null);
+    }
+
+    registering ??= navigator.serviceWorker.register("/sw.js").catch(() => null);
+
+    return registering;
+}
+
+/**
+ * Re-binds an already-granted browser push subscription with the server once per sign-in, without prompting.
+ * Handles upgrades (e.g. 0.30.x -> 0.31.0 where legacy subscriptions without device bindings were dropped) while
+ * respecting explicit opt-out (turning notifications off unsubscribes in the browser, so `getSubscription()` is null).
+ */
+export function syncPushSubscription(state) {
+    const userId = state?.me?.id;
+
+    if (
+        !userId ||
+        native ||
+        userId === syncedUser ||
+        userId === syncingUser ||
+        !supported ||
+        !isSecureContext
+    ) {
+        return;
+    }
+
+    if (Notification.permission !== "granted") {
+        syncedUser = userId;
+
+        return;
+    }
+
+    syncingUser = userId;
+
+    void (async () => {
+        try {
+            const registration = await registerWorker();
+
+            if (!registration) {
+                syncedUser = userId;
+
+                return;
+            }
+
+            const current = await registration.pushManager?.getSubscription();
+
+            if (!current) {
+                syncedUser = userId;
+
+                return;
+            }
+
+            const info = await api("push");
+
+            if (
+                !info?.publicKey ||
+                info.endpoint === current.endpoint ||
+                !sameKey(current, info.publicKey)
+            ) {
+                syncedUser = userId;
+
+                return;
+            }
+
+            await api("push/subscribe", { subscription: current.toJSON() });
+            syncedUser = userId;
+        } catch {
+            // Transient network or auth errors leave `syncedUser` unset so the next connected update retries.
+        } finally {
+            if (syncingUser === userId) {
+                syncingUser = null;
+            }
+        }
+    })();
+}
+
+/** The count on the icon, null until this page sets it: the service worker may have set one meanwhile. */
+let badged = null;
+/** What the count was worked out from: it changes only with these, while streaming updates the store many times a second. */
+let countedFrom = null;
+
+/**
+ * The home-screen icon counts the sessions that need you: a call waits for approval, or the chat has news. An
+ * embedder with a badge of its own (`web/host.js`) shows it on its icon and tray instead.
+ */
+export function updateBadge(state) {
+    const embedder = hostCan("badge");
+
+    if ((!embedder && !("setAppBadge" in navigator)) || !state.me) {
+        return;
+    }
+
+    if (
+        countedFrom?.sessions === state.sessions &&
+        countedFrom.chatRead === state.chatRead &&
+        countedFrom.chatReads === state.chatReads &&
+        countedFrom.me === state.me &&
+        countedFrom.conversationId === state.conversationId
+    ) {
+        return;
+    }
+
+    countedFrom = {
+        sessions: state.sessions,
+        chatRead: state.chatRead,
+        chatReads: state.chatReads,
+        me: state.me,
+        conversationId: state.conversationId,
+    };
+    const count = state.sessions.filter(
+        (session) => session.waiting || sessionUnread(session, state),
+    ).length;
+
+    if (count === badged) {
+        return;
+    }
+
+    badged = count;
+
+    if (embedder) {
+        callHost("setBadge", count);
+
+        return;
+    }
+
+    (count === 0 ? navigator.clearAppBadge() : navigator.setAppBadge(count)).catch(() => {});
+}
+
+function keyBytes(base64url) {
+    const base64 = base64url
+        .replace(/-/g, "+")
+        .replace(/_/g, "/")
+        .padEnd(Math.ceil(base64url.length / 4) * 4, "=");
+
+    return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+}
+
+function sameKey(subscription, publicKey) {
+    const key = subscription.options?.applicationServerKey;
+
+    if (!key) {
+        return true;
+    }
+
+    const a = new Uint8Array(key);
+    const b = keyBytes(publicKey);
+
+    return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
+
+/** Why this device cannot get notifications, or null when it can. */
+function blocker() {
+    if (!isSecureContext) {
+        return "Notifications need a secure (https) address. Open Pi Pocket through the Cloudflare Tunnel, or through tailscale serve, on this device.";
+    }
+
+    if (!supported) {
+        return "This browser cannot receive notifications. On iPhone and iPad, add Pi Pocket to the home screen first, then open it from there.";
+    }
+
+    if (Notification.permission === "denied") {
+        return "Notifications are blocked for this site. Allow them in the browser's site settings, then come back.";
+    }
+
+    return null;
+}
+
+const KINDS = [
+    ["done", "Pi finished", "Runs you took part in"],
+    ["approval", "Approvals", "LANCET Guard prompts (allow or deny from notification)"],
+    ["limit", "Waiting to retry", "Waits 10+ minutes to retry"],
+    ["stalled", "Stalled work", "Subagent or linked session hits its stall limit"],
+    ["mention", "Mentions", ""],
+    ["chat", "Chat messages", "In sessions you take part in"],
+];
+
+export function NotificationsSheet() {
+    const [info, setInfo] = useState(null);
+    const [subscription, setSubscription] = useState(undefined);
+    const [busy, setBusy] = useState(false);
+    const problem = blocker();
+
+    useEffect(() => {
+        attempt(async () => setInfo(await api("push")));
+
+        // A native device has no subscription to find: the app delivers everything itself. The switch
+        // mirrors the app's own setting instead — the person may have switched notifications off, and
+        // the bridge says so. An older bridge without the getter answers undefined, which reads as on.
+        if (native) {
+            setSubscription(callHost("notificationsEnabled") !== false ? { native: true } : null);
+
+            return;
+        }
+
+        registerWorker()
+            .then((registration) => registration?.pushManager?.getSubscription() ?? null)
+            .then(setSubscription, () => setSubscription(null));
+    }, []);
+
+    const enable = () =>
+        attempt(async () => {
+            setBusy(true);
+
+            try {
+                // The app notifies natively: there is no subscription to make and none to keep. Only
+                // the permission is ours to ask for, and an older sign-in may have left a binding the
+                // server has since stopped accepting. Retire it, so the device count and the banner
+                // it caused go with it.
+                if (native) {
+                    if ((await Notification.requestPermission()) !== "granted") {
+                        throw new Error("Notifications were not allowed.");
+                    }
+
+                    if (info?.endpoint) {
+                        await api("push/unsubscribe", { endpoint: info.endpoint }).catch(() => {});
+                    }
+
+                    // Hand the switch to the app: it owns delivery through its own loopback stream, so
+                    // this — not any server binding — is what actually turns notifications on. A
+                    // bridge from before this existed takes the call and does nothing with it.
+                    callHost("setNotifications", true);
+
+                    setSubscription({ native: true });
+                    setInfo(await api("push"));
+                    notify("info", "Notifications are on for this device.");
+
+                    return;
+                }
+
+                if ((await Notification.requestPermission()) !== "granted") {
+                    throw new Error("Notifications were not allowed.");
+                }
+
+                const registration = await registerWorker();
+
+                if (!registration) {
+                    throw new Error("The service worker did not start.");
+                }
+
+                await navigator.serviceWorker.ready;
+                let current = await registration.pushManager?.getSubscription();
+
+                // A subscription made for another server key cannot receive this server's pushes.
+                if (current && !sameKey(current, info.publicKey)) {
+                    await current.unsubscribe();
+                    current = null;
+                }
+
+                current ??= await registration.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: keyBytes(info.publicKey),
+                });
+                await api("push/subscribe", { subscription: current.toJSON() });
+                const updated = await api("push");
+
+                setSubscription(current);
+                setInfo(updated);
+
+                if (updated.endpoint !== current.endpoint) {
+                    throw new Error(
+                        "This browser did not keep its notification sign-in. Turn notifications on again.",
+                    );
+                }
+
+                notify("info", "Notifications are on for this device.");
+            } finally {
+                setBusy(false);
+            }
+        });
+
+    const disable = () =>
+        attempt(async () => {
+            setBusy(true);
+
+            try {
+                // Nothing to unsubscribe a native device from: it never had a subscription. Retiring
+                // the binding an older sign-in may have left is all the server sees. The real switch
+                // is the app's: this tells it to stop its stream and drop what the shade would show.
+                if (native) {
+                    if (info?.endpoint) {
+                        await api("push/unsubscribe", { endpoint: info.endpoint }).catch(() => {});
+                    }
+
+                    callHost("setNotifications", false);
+
+                    setSubscription(null);
+                    setInfo(await api("push"));
+
+                    return;
+                }
+
+                const endpoint = subscription?.endpoint;
+
+                await subscription?.unsubscribe();
+                const result = await api("push/unsubscribe", { endpoint });
+
+                setSubscription(null);
+                setInfo({ ...info, devices: result.devices });
+            } finally {
+                setBusy(false);
+            }
+        });
+
+    const setPref = (key, value) =>
+        attempt(async () => setInfo({ ...info, ...(await api("push/prefs", { [key]: value })) }));
+    const test = () =>
+        attempt(async () => {
+            await api("push/test", {});
+            notify("info", "Test notification sent.");
+        });
+
+    // A native device's switch is the app's own setting, which useEffect already mirrored into
+    // `subscription`; a browser's is whether its subscription matches the server's for this device.
+    const on = native
+        ? Boolean(subscription)
+        : Boolean(subscription && subscription.endpoint === info?.endpoint);
+
+    return html`<${Sheet}
+        title="Notifications"
+        onClose=${closeSheet}
+        className="notifications-sheet"
+    >
+        ${problem && html`<div class="error-box small">${problem}</div>`}
+        ${
+            !info || subscription === undefined
+                ? html`<${Loader} label="Checking this device" />`
+                : html`<div class="sheet-list">
+                    <div class="extension">
+                        <div class="extension-main">
+                            <div class="extension-title">This device</div>
+                            ${
+                                info.devices > 0 &&
+                                html`<div class="muted small">
+                                    ${info.devices} of your ${info.devices === 1 ? "device" : "devices"} subscribed
+                                </div>`
+                            }
+                        </div>
+                        <div class="extension-actions">
+                            <${Switch}
+                                on=${on}
+                                disabled=${busy || (!on && problem !== null)}
+                                label="Notifications on this device"
+                                onChange=${on ? disable : enable}
+                            />
+                        </div>
+                    </div>
+                </div>
+                <div class="group-title">Notify me about</div>
+                <div class="sheet-list">
+                    ${KINDS.map(
+                        ([key, title, hint]) => html`<div class="extension">
+                            <div class="extension-main">
+                                <div>${title}</div>
+                                ${hint && html`<div class="muted small">${hint}</div>`}
+                            </div>
+                            <div class="extension-actions">
+                                <${Switch}
+                                    on=${info.prefs[key]}
+                                    label=${title}
+                                    onChange=${() => setPref(key, !info.prefs[key])}
+                                />
+                            </div>
+                        </div>`,
+                    )}
+                </div>
+                ${
+                    on &&
+                    html`<button class="button wide" onClick=${test}>
+                        Send a test notification
+                    </button>`
+                }`
+        }
+    <//>`;
+}
